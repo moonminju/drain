@@ -11,17 +11,6 @@
 <div id="banner" hidden></div>
 <p id="loading" style="padding:20px;font-size:20px">불러오는 중...</p>
 
-<!-- 로그인 화면 -->
-<section id="login" hidden>
-  <form id="loginForm">
-    <h1>배액량</h1>
-    <label for="pw">비밀번호</label>
-    <input id="pw" type="password" autocomplete="current-password" required>
-    <button type="submit" class="btn primary">로그인</button>
-    <p id="loginMsg" class="msg"></p>
-  </form>
-</section>
-
 <!-- 메인 화면 -->
 <section id="main" hidden>
   <header id="top">
@@ -56,7 +45,6 @@
     </div>
   </div>
 
-  <button id="logoutBtn" type="button" class="link">로그아웃</button>
 
   <footer id="totals" hidden>
     <div><span class="lbl">Mediastinal 총</span> <b id="sumM">0</b> mL</div>
@@ -72,14 +60,14 @@
   function __loadFail() { window.__errs.push("app.js 또는 Firebase 파일을 불러오지 못함"); }
   setTimeout(function () {
     var l = document.getElementById("loading");
-    var started = !document.getElementById("login").hidden || !document.getElementById("main").hidden;
+    var started = !document.getElementById("main").hidden;
     if (started) { l.hidden = true; return; }
     l.style.color = "#c00";
     l.innerHTML = "<b>페이지를 열지 못했습니다.</b><br>이 화면을 캡처해서 보내 주세요.<br><br>"
       + (window.__errs.join("<br>") || "응답 없음 (인터넷 연결 또는 차단)") + "<br><br><small>" + navigator.userAgent + "</small>";
   }, 10000);
   var __mo = new MutationObserver(function () {
-    if (!document.getElementById("login").hidden || !document.getElementById("main").hidden) {
+    if (!document.getElementById("main").hidden) {
       __mo.disconnect();
       document.getElementById("loading").hidden = true;
     }

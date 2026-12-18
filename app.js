@@ -1,11 +1,8 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
 import {
-  getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, connectAuthEmulator,
-} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
-import {
   getDatabase, ref, onValue, set, remove, runTransaction, connectDatabaseEmulator,
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js";
-import { firebaseConfig, SHARED_EMAIL } from "./config.js";
+import { firebaseConfig } from "./config.js";
 
 /*
   데이터 구조 (Realtime Database)
@@ -20,10 +17,10 @@ const ROOT = "icu";
 
 const $ = (id) => document.getElementById(id);
 const el = {
-  banner: $("banner"), login: $("login"), loginForm: $("loginForm"), pw: $("pw"), loginMsg: $("loginMsg"),
+  banner: $("banner"),
   main: $("main"), start: $("start"), newBtn: $("newBtn"), hint: $("hint"), tables: $("tables"),
   ctdBody: document.querySelector("#ctd tbody"), uoBody: document.querySelector("#uo tbody"),
-  ctd15Btn: $("ctd15Btn"), ctd60Btn: $("ctd60Btn"), uoBtn: $("uoBtn"), logoutBtn: $("logoutBtn"), totals: $("totals"), sumM: $("sumM"), sumP: $("sumP"),
+  ctd15Btn: $("ctd15Btn"), ctd60Btn: $("ctd60Btn"), uoBtn: $("uoBtn"), totals: $("totals"), sumM: $("sumM"), sumP: $("sumP"),
 };
 
 if (String(firebaseConfig.apiKey).startsWith("여기에")) {
@@ -32,11 +29,9 @@ if (String(firebaseConfig.apiKey).startsWith("여기에")) {
 }
 
 const app = initializeApp(firebaseConfig);
-const auth = getAuth(app); // 기본값: 로그인 상태가 이 기기에 유지됨
 const db = getDatabase(app);
 const emu = window.__FIREBASE_EMULATOR__; // 테스트 전용 (실제 사용 시에는 없음)
 if (emu) {
-  connectAuthEmulator(auth, emu.auth, { disableWarnings: true });
   connectDatabaseEmulator(db, emu.dbHost, emu.dbPort);
 }
 
@@ -44,7 +39,6 @@ if (emu) {
 let meta = null;            // icu/meta
 let vals = {};              // icu/v/{현재 session}
 let structKey = "";         // 표 구조(session/start/hours)가 바뀌었는지 판단
-let unsubData = null, unsubConn = null;
 let connected = false, connTimer = null;
 let readError = "";
 const failed = new Set();   // 저장 실패한 칸
@@ -69,7 +63,12 @@ function ctdTimes() {
   if (q - s < 5) q += 15;
   const t = [s];
   for (let k = 1; k < 8; k++) t.push(q + 15 * (k - 1));
-  for (const c of String(meta.ctdSteps || "")) t.push(t[t.length - 1] + (c === "h" ? 60 : 15));
+  // 추가 칸: [1시간 추가] = 마지막 칸 다음 정각 (13:30 → 14:00 → 15:00)
+  //          [15분 추가]  = 마지막 칸 다음 15분 단위 (14:00 → 14:15)
+  for (const c of String(meta.ctdSteps || "")) {
+    const last = t[t.length - 1], u = c === "h" ? 60 : 15;
+    t.push((Math.floor(last / u) + 1) * u);
+  }
   return t;
 }
 // U/O 시간: 시작 다음 정각부터 1시간 간격 (14:14 → 15:00, 16:00 …)
@@ -98,52 +97,26 @@ function updateBanner() {
   el.banner.hidden = msgs.length === 0;
 }
 
-/* ---------- 로그인 ---------- */
-el.loginForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  el.loginMsg.textContent = "로그인 중...";
-  try {
-    await signInWithEmailAndPassword(auth, SHARED_EMAIL, el.pw.value);
-    el.pw.value = "";
-    el.loginMsg.textContent = "";
-  } catch (err) {
-    const c = err.code || "";
-    el.loginMsg.textContent =
-      c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found") ? "비밀번호가 틀렸습니다." :
-      c.includes("too-many-requests") ? "시도가 너무 많습니다. 잠시 후 다시 해 주세요." :
-      c.includes("network") ? "인터넷 연결을 확인해 주세요." : "로그인 실패: " + c;
-  }
+/* ---------- 시작 (로그인 없음) ---------- */
+el.main.hidden = false;
+// 처음 연결될 때까지 3초는 경고를 띄우지 않음
+connTimer = setTimeout(() => { connTimer = null; updateBanner(); }, 3000);
+onValue(ref(db, ".info/connected"), (s) => {
+  connected = s.val() === true;
+  if (connected && connTimer !== null) { clearTimeout(connTimer); connTimer = null; }
+  updateBanner();
 });
-el.logoutBtn.addEventListener("click", () => { if (confirm("이 기기에서 로그아웃할까요?")) signOut(auth); });
-
-onAuthStateChanged(auth, (user) => {
-  if (unsubData) { unsubData(); unsubData = null; }
-  if (unsubConn) { unsubConn(); unsubConn = null; }
-  if (!user) {
-    el.main.hidden = true; el.login.hidden = false; readError = ""; updateBanner();
-    return;
-  }
-  el.login.hidden = true; el.main.hidden = false;
-  // 처음 연결될 때까지 3초는 경고를 띄우지 않음
-  clearTimeout(connTimer);
-  connTimer = setTimeout(() => { connTimer = null; updateBanner(); }, 3000);
-  unsubConn = onValue(ref(db, ".info/connected"), (s) => {
-    connected = s.val() === true;
-    if (connected && connTimer !== null) { clearTimeout(connTimer); connTimer = null; }
-    updateBanner();
-  });
-  unsubData = onValue(ref(db, ROOT), (snap) => {
-    readError = "";
-    const d = snap.val() || {};
-    meta = d.meta && d.meta.session ? d.meta : null;
-    vals = (meta && d.v && d.v[meta.session]) || {};
-    render();
-    updateBanner();
-  }, (err) => {
-    readError = "⚠ 데이터를 읽을 권한이 없습니다 (보안 규칙의 UID를 확인하세요)";
-    console.error(err);
-    updateBanner();
-  });
+onValue(ref(db, ROOT), (snap) => {
+  readError = "";
+  const d = snap.val() || {};
+  meta = d.meta && d.meta.session ? d.meta : null;
+  vals = (meta && d.v && d.v[meta.session]) || {};
+  render();
+  updateBanner();
+}, (err) => {
+  readError = "⚠ 데이터를 읽을 권한이 없습니다 (Firebase 보안 규칙을 확인한 뒤 새로고침하세요)";
+  console.error(err);
+  updateBanner();
 });
 
 window.addEventListener("beforeunload", (e) => { if (pending > 0) { e.preventDefault(); e.returnValue = ""; } });
