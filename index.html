@@ -9,6 +9,7 @@
 </head>
 <body>
 <div id="banner" hidden></div>
+<p id="loading" style="padding:20px;font-size:20px">불러오는 중...</p>
 
 <!-- 로그인 화면 -->
 <section id="login" hidden>
@@ -57,6 +58,28 @@
   </footer>
 </section>
 
-<script type="module" src="app.js"></script>
+<script>
+  // 문제 진단용: 페이지가 안 뜨면 이유를 화면에 표시
+  window.__errs = [];
+  window.addEventListener("error", function (e) { window.__errs.push(e.message || "파일을 불러오지 못함"); });
+  window.addEventListener("unhandledrejection", function (e) { window.__errs.push(String(e.reason && (e.reason.code || e.reason.message) || e.reason)); });
+  function __loadFail() { window.__errs.push("app.js 또는 Firebase 파일을 불러오지 못함"); }
+  setTimeout(function () {
+    var l = document.getElementById("loading");
+    var started = !document.getElementById("login").hidden || !document.getElementById("main").hidden;
+    if (started) { l.hidden = true; return; }
+    l.style.color = "#c00";
+    l.innerHTML = "<b>페이지를 열지 못했습니다.</b><br>이 화면을 캡처해서 보내 주세요.<br><br>"
+      + (window.__errs.join("<br>") || "응답 없음 (인터넷 연결 또는 차단)") + "<br><br><small>" + navigator.userAgent + "</small>";
+  }, 10000);
+  var __mo = new MutationObserver(function () {
+    if (!document.getElementById("login").hidden || !document.getElementById("main").hidden) {
+      __mo.disconnect();
+      document.getElementById("loading").hidden = true;
+    }
+  });
+  __mo.observe(document.body, { attributes: true, subtree: true, attributeFilter: ["hidden"] });
+</script>
+<script type="module" src="app.js" onerror="__loadFail()"></script>
 </body>
 </html>
