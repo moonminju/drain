@@ -1,5 +1,5 @@
 export const firebaseConfig = {
-  apiKey: "AIzaSyDlwWUoasCMpcvUGj3zwYs_wPWSLBXl9Vg",
+  apiKey: "AIzaSyDlwWUoasCMpcvUGjZwnYs_wPW5LBXl9Vg",
   authDomain: "icu-drain.firebaseapp.com",
   databaseURL: "https://icu-drain-default-rtdb.asia-southeast1.firebasedatabase.app",
   projectId: "icu-drain",
