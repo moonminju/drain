@@ -26,19 +26,23 @@
 <section id="main" hidden>
   <header id="top">
     <label for="start">시작 시간</label>
-    <input id="start" type="time" step="900">
-    <button id="newBtn" type="button" class="btn danger">새로 시작</button>
+    <input id="start" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" placeholder="14:00" autocomplete="off">
+    <button id="newBtn" type="button" class="btn danger">Clear</button>
   </header>
 
-  <p id="hint" class="msg" hidden>시작 시간을 입력하고 [새로 시작]을 누르세요.</p>
+  <p id="hint" class="msg" hidden>시작 시간을 24시간제로 입력하고(예: 1414 → 14:14) [Clear]를 누르세요.</p>
 
   <div id="tables" hidden>
     <div class="col">
       <h2>CTD</h2>
       <table id="ctd">
-        <thead><tr><th>시간</th><th>Mediastinal</th><th>Pleural</th></tr></thead>
+        <thead><tr><th>시간</th><th>Mediastinal</th><th>Pericardial</th></tr></thead>
         <tbody></tbody>
       </table>
+      <div class="adds">
+        <button id="ctd15Btn" type="button" class="btn">15분 추가</button>
+        <button id="ctd60Btn" type="button" class="btn">1시간 추가</button>
+      </div>
     </div>
     <div class="col">
       <h2>U/O</h2>
@@ -46,15 +50,17 @@
         <thead><tr><th>시간</th><th>U/O</th></tr></thead>
         <tbody></tbody>
       </table>
+      <div class="adds">
+        <button id="uoBtn" type="button" class="btn">1시간 추가</button>
+      </div>
     </div>
   </div>
 
-  <button id="addBtn" type="button" class="btn" hidden>4시간 추가</button>
   <button id="logoutBtn" type="button" class="link">로그아웃</button>
 
   <footer id="totals" hidden>
     <div><span class="lbl">Mediastinal 총</span> <b id="sumM">0</b> mL</div>
-    <div><span class="lbl">Pleural 총</span> <b id="sumP">0</b> mL</div>
+    <div><span class="lbl">Pericardial 총</span> <b id="sumP">0</b> mL</div>
   </footer>
 </section>
 

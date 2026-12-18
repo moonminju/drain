@@ -9,9 +9,10 @@ import { firebaseConfig, SHARED_EMAIL } from "./config.js";
 
 /*
   데이터 구조 (Realtime Database)
-  icu/meta = { start: 시작시각(자정부터 분), hours: 표시 시간 수, session: 새로 시작할 때마다 바뀌는 ID }
+  icu/meta = { start: 시작시각(자정부터 분), ctdSteps: CTD 추가 칸("q"=15분, "h"=1시간),
+               uoRows: U/O 줄 수, session: Clear 할 때마다 바뀌는 ID }
   icu/v/{session}/ctd/{행번호}/m   Mediastinal (mL)
-  icu/v/{session}/ctd/{행번호}/p   Pleural (mL)
+  icu/v/{session}/ctd/{행번호}/p   Pericardial (mL)
   icu/v/{session}/uo/{시간번호}    U/O (mL)
   칸마다 경로가 따로라서 서로 다른 칸을 동시에 입력해도 덮어쓰지 않습니다.
 */
@@ -22,7 +23,7 @@ const el = {
   banner: $("banner"), login: $("login"), loginForm: $("loginForm"), pw: $("pw"), loginMsg: $("loginMsg"),
   main: $("main"), start: $("start"), newBtn: $("newBtn"), hint: $("hint"), tables: $("tables"),
   ctdBody: document.querySelector("#ctd tbody"), uoBody: document.querySelector("#uo tbody"),
-  addBtn: $("addBtn"), logoutBtn: $("logoutBtn"), totals: $("totals"), sumM: $("sumM"), sumP: $("sumP"),
+  ctd15Btn: $("ctd15Btn"), ctd60Btn: $("ctd60Btn"), uoBtn: $("uoBtn"), logoutBtn: $("logoutBtn"), totals: $("totals"), sumM: $("sumM"), sumP: $("sumP"),
 };
 
 if (String(firebaseConfig.apiKey).startsWith("여기에")) {
@@ -52,7 +53,31 @@ let pending = 0;            // 서버 확인을 기다리는 저장 수
 /* ---------- 유틸 ---------- */
 const pad = (n) => String(n).padStart(2, "0");
 const fmt = (min) => { const m = ((min % 1440) + 1440) % 1440; return pad(Math.floor(m / 60)) + ":" + pad(m % 60); };
-const toMin = (hhmm) => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
+// 24시간제 입력 "1414", "14:14", "914" → 분. 잘못된 값이면 null
+const toMin = (txt) => {
+  const d = String(txt).replace(/[^0-9]/g, "");
+  if (d.length < 3 || d.length > 4) return null;
+  const h = Number(d.slice(0, d.length - 2)), m = Number(d.slice(-2));
+  return h < 24 && m < 60 ? h * 60 + m : null;
+};
+// CTD 시간: 첫 칸 = 시작 시각, 그다음부터 15분 단위(14:14 → 14:30, 14:45 …) 8칸, 그 뒤는 추가한 칸
+function ctdTimes() {
+  // 둘째 칸 = 시작 다음 15분 단위 시각. 단 5분도 안 남았으면 그다음 칸
+  // (14:00 → 14:15, 14:05 → 14:15, 14:10 → 14:15, 14:11 → 14:30, 14:14 → 14:30)
+  const s = meta.start;
+  let q = (Math.floor(s / 15) + 1) * 15;
+  if (q - s < 5) q += 15;
+  const t = [s];
+  for (let k = 1; k < 8; k++) t.push(q + 15 * (k - 1));
+  for (const c of String(meta.ctdSteps || "")) t.push(t[t.length - 1] + (c === "h" ? 60 : 15));
+  return t;
+}
+// U/O 시간: 시작 다음 정각부터 1시간 간격 (14:14 → 15:00, 16:00 …)
+function uoTimes() {
+  const first = (Math.floor(meta.start / 60) + 1) * 60;
+  const n = typeof meta.uoRows === "number" ? meta.uoRows : 4;
+  return Array.from({ length: n }, (_, j) => first + 60 * j);
+}
 const getPath = (obj, key) => key.split("/").reduce((o, k) => (o == null ? undefined : o[k]), obj);
 const hasValues = () => {
   const c = vals.ctd || {}, u = vals.uo || {};
@@ -125,10 +150,11 @@ window.addEventListener("beforeunload", (e) => { if (pending > 0) { e.preventDef
 
 /* ---------- 화면 그리기 ---------- */
 function render() {
-  const key = meta ? `${meta.session}|${meta.start}|${meta.hours}` : "";
+  const key = meta ? `${meta.session}|${meta.start}|${meta.ctdSteps}|${meta.uoRows}` : "";
   if (document.activeElement !== el.start) el.start.value = meta ? fmt(meta.start) : el.start.value;
   el.hint.hidden = !!meta;
-  el.tables.hidden = el.addBtn.hidden = el.totals.hidden = !meta;
+  if (document.activeElement !== el.start) el.start.classList.remove("bad");
+  el.tables.hidden = el.totals.hidden = !meta;
   if (!meta) { structKey = ""; el.ctdBody.innerHTML = el.uoBody.innerHTML = ""; return; }
 
   if (key !== structKey) {
@@ -142,7 +168,7 @@ function render() {
   });
   // 총량
   let sm = 0, sp = 0;
-  const rows = meta.hours * 4;
+  const rows = ctdTimes().length;
   for (let i = 0; i < rows; i++) {
     const r = (vals.ctd || {})[i];
     if (!r) continue;
@@ -178,21 +204,19 @@ function buildRows() {
   const focusedVal = focusedKey ? document.activeElement.value : null;
   const focusedSession = focusedKey ? document.activeElement.dataset.s : null;
   const focusedOrig = focusedKey ? document.activeElement.dataset.orig : null;
-  const s = meta.start, rows = meta.hours * 4;
   const f1 = document.createDocumentFragment();
-  for (let i = 0; i < rows; i++) {
+  ctdTimes().forEach((t, i) => {
     const tr = document.createElement("tr");
-    const t = s + i * 15;
-    tr.append(timeCell(t), makeInput(`ctd/${i}/m`, `${fmt(t)} Mediastinal`), makeInput(`ctd/${i}/p`, `${fmt(t)} Pleural`));
+    tr.append(timeCell(t), makeInput(`ctd/${i}/m`, `${fmt(t)} Mediastinal`), makeInput(`ctd/${i}/p`, `${fmt(t)} Pericardial`));
     f1.append(tr);
-  }
+  });
   const f2 = document.createDocumentFragment();
-  for (let j = 1; j <= meta.hours; j++) {
+  uoTimes().forEach((t, idx) => {
+    const j = idx + 1;
     const tr = document.createElement("tr");
-    const t = s + j * 60;
     tr.append(timeCell(t), makeInput(`uo/${j}`, `${fmt(t)} U/O`));
     f2.append(tr);
-  }
+  });
   el.ctdBody.replaceChildren(f1);
   el.uoBody.replaceChildren(f2);
   // 시간 추가/시작 시간 변경 때 입력 중이던 칸은 그대로 이어서 입력
@@ -258,7 +282,7 @@ function save(inp) {
 
 /* ---------- 시작 시간 ---------- */
 // 시작 시간은 칸을 벗어나거나 엔터를 누를 때 반영.
-// 단, 시간을 고친 뒤 바로 [새로 시작]을 누른 경우에는 [새로 시작] 확인창만 띄움.
+// 단, 시간을 고친 뒤 바로 [Clear]를 누른 경우에는 [Clear] 확인창만 띄움.
 let skipStartCommit = false, committing = false;
 el.start.addEventListener("focus", () => { skipStartCommit = false; });
 el.start.addEventListener("keydown", (e) => {
@@ -267,15 +291,24 @@ el.start.addEventListener("keydown", (e) => {
 el.start.addEventListener("blur", () => { if (!skipStartCommit) commitStart(); });
 el.newBtn.addEventListener("pointerdown", () => { skipStartCommit = true; });
 
+// 숫자만 입력하면 자동으로 14:14 모양으로
+el.start.addEventListener("input", () => {
+  const d = el.start.value.replace(/[^0-9]/g, "").slice(0, 4);
+  el.start.value = d.length > 2 ? d.slice(0, 2) + ":" + d.slice(2) : d;
+  el.start.classList.remove("bad");
+});
+
 function commitStart() {
   if (committing || !meta) return;
   const v = el.start.value;
   if (!v) { el.start.value = fmt(meta.start); return; }
   const mins = toMin(v);
+  if (mins === null) { el.start.classList.add("bad"); return; }
+  el.start.value = fmt(mins);
   if (mins === meta.start) return;
   committing = true;
   try {
-    if (hasValues() && !confirm(`시작 시간을 ${fmt(meta.start)} → ${v} 로 바꿀까요?\n입력된 값은 그대로 두고 시간 표시만 바뀝니다.`)) {
+    if (hasValues() && !confirm(`시작 시간을 ${fmt(meta.start)} → ${fmt(mins)} 로 바꿀까요?\n입력된 값은 그대로 두고 시간 표시만 바뀝니다.`)) {
       el.start.value = fmt(meta.start);
       return;
     }
@@ -285,23 +318,33 @@ function commitStart() {
 
 el.newBtn.addEventListener("click", () => {
   skipStartCommit = false;
-  const v = el.start.value;
-  if (!v) { alert("시작 시간을 먼저 입력해 주세요."); el.start.focus(); return; }
-  if (!confirm(`시작 시간 ${v} 로 새로 시작합니다.\n지금까지 입력한 값이 모두 삭제됩니다. 계속할까요?`)) {
+  const mins = toMin(el.start.value);
+  if (mins === null) {
+    el.start.classList.add("bad");
+    alert("시작 시간을 24시간제 4자리로 입력해 주세요. (예: 1414 → 14:14)");
+    el.start.focus();
+    return;
+  }
+  el.start.value = fmt(mins);
+  if (!confirm(`시작 시간 ${fmt(mins)} 로 새로 시작합니다.\n지금까지 입력한 값이 모두 삭제됩니다. 계속할까요?`)) {
     if (meta) el.start.value = fmt(meta.start);
     return;
   }
   const session = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   failed.clear();
   // icu 전체를 한 번에 교체 → 이전 값 모두 삭제
-  metaOp(set(ref(db, ROOT), { meta: { start: toMin(v), hours: 4, session } }));
+  metaOp(set(ref(db, ROOT), { meta: { start: mins, ctdSteps: "", uoRows: 4, session } }));
 });
 
-el.addBtn.addEventListener("click", () => {
-  metaOp(runTransaction(ref(db, `${ROOT}/meta/hours`), (h) => (typeof h === "number" ? h + 4 : h)));
-});
+// 추가 버튼: 여러 명이 동시에 눌러도 빠짐없이 늘어나도록 트랜잭션 사용
+function addRow(change) {
+  metaOp(runTransaction(ref(db, `${ROOT}/meta`), (m) => (m && m.session ? { ...m, ...change(m) } : m)));
+}
+el.ctd15Btn.addEventListener("click", () => addRow((m) => ({ ctdSteps: String(m.ctdSteps || "") + "q" })));
+el.ctd60Btn.addEventListener("click", () => addRow((m) => ({ ctdSteps: String(m.ctdSteps || "") + "h" })));
+el.uoBtn.addEventListener("click", () => addRow((m) => ({ uoRows: (typeof m.uoRows === "number" ? m.uoRows : 4) + 1 })));
 
-// 시작 시간 / 새로 시작 / 4시간 추가 저장 결과
+// 시작 시간 / Clear / 추가 버튼 저장 결과
 function metaOp(p) {
   p.then(() => { failed.delete("meta"); })
    .catch((err) => { console.error(err); failed.add("meta"); })
