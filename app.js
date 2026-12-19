@@ -54,7 +54,7 @@ const toMin = (txt) => {
   const h = Number(d.slice(0, d.length - 2)), m = Number(d.slice(-2));
   return h < 24 && m < 60 ? h * 60 + m : null;
 };
-// CTD 시간: 첫 칸 = 시작 시각, 그다음부터 15분 단위(14:14 → 14:30, 14:45 …) 8칸, 그 뒤는 추가한 칸
+// CTD 시간: 첫 칸 = 입실 시각, 그다음부터 15분 단위(14:14 → 14:30, 14:45 …) 8칸, 그 뒤는 추가한 칸
 function ctdTimes() {
   // 둘째 칸 = 시작 다음 15분 단위 시각. 단 5분도 안 남았으면 그다음 칸
   // (14:00 → 14:15, 14:05 → 14:15, 14:10 → 14:15, 14:11 → 14:30, 14:14 → 14:30)
@@ -192,7 +192,7 @@ function buildRows() {
   });
   el.ctdBody.replaceChildren(f1);
   el.uoBody.replaceChildren(f2);
-  // 시간 추가/시작 시간 변경 때 입력 중이던 칸은 그대로 이어서 입력
+  // 시간 추가/입실 시간 변경 때 입력 중이던 칸은 그대로 이어서 입력
   if (focusedKey && focusedSession === meta.session) {
     const inp = document.querySelector(`td input[data-k="${focusedKey}"]`);
     if (inp) { inp.focus(); inp.value = focusedVal; inp.dataset.orig = focusedOrig; }
@@ -253,8 +253,8 @@ function save(inp) {
   });
 }
 
-/* ---------- 시작 시간 ---------- */
-// 시작 시간은 칸을 벗어나거나 엔터를 누를 때 반영.
+/* ---------- 입실 시간 ---------- */
+// 입실 시간은 칸을 벗어나거나 엔터를 누를 때 반영.
 // 단, 시간을 고친 뒤 바로 [Clear]를 누른 경우에는 [Clear] 확인창만 띄움.
 let skipStartCommit = false, committing = false;
 el.start.addEventListener("focus", () => { skipStartCommit = false; });
@@ -281,7 +281,7 @@ function commitStart() {
   if (mins === meta.start) return;
   committing = true;
   try {
-    if (hasValues() && !confirm(`시작 시간을 ${fmt(meta.start)} → ${fmt(mins)} 로 바꿀까요?\n입력된 값은 그대로 두고 시간 표시만 바뀝니다.`)) {
+    if (hasValues() && !confirm(`입실 시간을 ${fmt(meta.start)} → ${fmt(mins)} 로 바꿀까요?\n입력된 값은 그대로 두고 시간 표시만 바뀝니다.`)) {
       el.start.value = fmt(meta.start);
       return;
     }
@@ -294,12 +294,12 @@ el.newBtn.addEventListener("click", () => {
   const mins = toMin(el.start.value);
   if (mins === null) {
     el.start.classList.add("bad");
-    alert("시작 시간을 24시간제 4자리로 입력해 주세요. (예: 1414 → 14:14)");
+    alert("입실 시간을 24시간제 4자리로 입력해 주세요. (예: 1414 → 14:14)");
     el.start.focus();
     return;
   }
   el.start.value = fmt(mins);
-  if (!confirm(`시작 시간 ${fmt(mins)} 로 새로 시작합니다.\n지금까지 입력한 값이 모두 삭제됩니다. 계속할까요?`)) {
+  if (!confirm(`입실 시간 ${fmt(mins)} 로 새로 시작합니다.\n지금까지 입력한 값이 모두 삭제됩니다. 계속할까요?`)) {
     if (meta) el.start.value = fmt(meta.start);
     return;
   }
@@ -317,7 +317,7 @@ el.ctd15Btn.addEventListener("click", () => addRow((m) => ({ ctdSteps: String(m.
 el.ctd60Btn.addEventListener("click", () => addRow((m) => ({ ctdSteps: String(m.ctdSteps || "") + "h" })));
 el.uoBtn.addEventListener("click", () => addRow((m) => ({ uoRows: (typeof m.uoRows === "number" ? m.uoRows : 4) + 1 })));
 
-// 시작 시간 / Clear / 추가 버튼 저장 결과
+// 입실 시간 / Clear / 추가 버튼 저장 결과
 function metaOp(p) {
   p.then(() => { failed.delete("meta"); })
    .catch((err) => { console.error(err); failed.add("meta"); })
